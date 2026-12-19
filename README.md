@@ -121,6 +121,9 @@ ch, err := coll.Watch(ctx, nil, mongorpc.ChangeStreamOptions{
     OnResumeToken: func(t []byte) { savedToken = t },  // persist durably
     OnError:       func(err error) { log.Println(err) },
 })
+if err != nil {
+    return err
+}
 for ev := range ch {
     if ev.OperationType == "resync" {
         reloadEverything() // offline longer than the oplog window

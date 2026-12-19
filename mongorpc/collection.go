@@ -353,13 +353,20 @@ func (c *Collection) Watch(ctx context.Context, pipeline []Document, options ...
 	open := func(ctx context.Context, r *pb.WatchRequest) (grpc.ServerStreamingClient[pb.WatchResponse], error) {
 		return c.database.client.rpc.Watch(c.database.client.authContext(ctx), r)
 	}
-	stream, err := open(ctx, req)
+	// Own the streams' context so they are released when the watch ends,
+	// even when it ends before the server closes them (after invalidate).
+	streamCtx, cancel := context.WithCancel(ctx)
+	stream, err := open(streamCtx, req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 
 	ch := make(chan *ChangeEvent)
-	go runResumableWatch(ctx, open, req, stream, opts, ch)
+	go func() {
+		defer cancel()
+		runResumableWatch(streamCtx, open, req, stream, opts, ch)
+	}()
 	return ch, nil
 }
 

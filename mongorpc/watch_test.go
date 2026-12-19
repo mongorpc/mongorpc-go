@@ -113,6 +113,7 @@ func TestResumableWatch_OutOfRangeSendsResync(t *testing.T) {
 	go runResumableWatch(ctx, open, &pb.WatchRequest{}, first, ChangeStreamOptions{}, ch)
 
 	evs := collect(t, ch, 3)
+	// resync comes once the new stream has answered, just before its first event.
 	if evs[0].OperationType != "insert" || evs[1].OperationType != "resync" || evs[2].OperationType != "insert" {
 		t.Fatalf("got %s, %s, %s", evs[0].OperationType, evs[1].OperationType, evs[2].OperationType)
 	}
@@ -157,5 +158,27 @@ func TestApplyChangeEventFiltersByDocument(t *testing.T) {
 	ev.DocumentKey["_id"] = "mine"
 	if s := applyChangeEvent("mine", ev); s == nil || !s.Exists {
 		t.Fatalf("got %+v", s)
+	}
+}
+
+func TestResumableWatch_DisableReconnectReportsOutOfRange(t *testing.T) {
+	ctx := context.Background()
+	first := &fakeStream{ctx: ctx, err: status.Error(codes.OutOfRange, "gone")}
+	open, starts := script(ctx)
+	gotCh := make(chan error, 1)
+	ch := make(chan *ChangeEvent)
+	go runResumableWatch(ctx, open, &pb.WatchRequest{}, first, ChangeStreamOptions{DisableReconnect: true, OnError: func(err error) { gotCh <- err }}, ch)
+	if evs := collect(t, ch, 1); len(evs) != 0 {
+		t.Fatalf("unexpected events %v", evs)
+	}
+	if err := <-gotCh; status.Code(err) != codes.OutOfRange || len(*starts) != 0 {
+		t.Fatalf("got %v after %d reconnects", err, len(*starts))
+	}
+}
+
+func TestApplyChangeEventIgnoresIDCase(t *testing.T) {
+	ev := &ChangeEvent{OperationType: "update", DocumentKey: Document{"_id": "abcdef"}, FullDocument: Document{}}
+	if applyChangeEvent("ABCDEF", ev) == nil {
+		t.Fatal("ids differing only in case should match")
 	}
 }

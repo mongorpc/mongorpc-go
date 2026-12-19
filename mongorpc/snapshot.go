@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 )
 
@@ -124,6 +125,15 @@ func (c *Collection) OnSnapshot(ctx context.Context, docID string, callback OnSn
 
 	// Process buffered events
 	for _, event := range bufferedEvents {
+		if event.OperationType == "resync" {
+			doc, err := c.FindByID(ctx, docID)
+			if err != nil {
+				callback(nil, err)
+				continue
+			}
+			callback(&DocumentSnapshot{ID: docID, Data: doc, Exists: doc != nil}, nil)
+			continue
+		}
 		snapshot := applyChangeEvent(docID, event)
 		if snapshot != nil {
 			callback(snapshot, nil)
@@ -140,7 +150,7 @@ func applyChangeEvent(docID string, event *ChangeEvent) *DocumentSnapshot {
 	if event == nil || event.OperationType == "resync" {
 		return nil
 	}
-	if event.OperationType != "invalidate" && eventDocID(event) != docID {
+	if event.OperationType != "invalidate" && !strings.EqualFold(eventDocID(event), docID) {
 		return nil
 	}
 
@@ -228,19 +238,10 @@ func (c *Collection) OnQuerySnapshot(ctx context.Context, filter Filter, callbac
 					bufferMu.Unlock()
 					if event.OperationType == "resync" {
 						// Changes may have been missed: re-run the query.
-						docs, err := c.Find(watchCtx, filter)
-						if err != nil {
+						if err := c.reloadQuery(watchCtx, filter, state, &stateMu); err != nil {
 							callback(nil, err)
 							continue
 						}
-						stateMu.Lock()
-						clear(state)
-						for _, doc := range docs {
-							if id, ok := doc["_id"].(string); ok {
-								state[id] = doc
-							}
-						}
-						stateMu.Unlock()
 						callback(buildQuerySnapshot(state, &stateMu), nil)
 						continue
 					}
@@ -282,6 +283,14 @@ func (c *Collection) OnQuerySnapshot(ctx context.Context, filter Filter, callbac
 
 	// Process buffered events
 	for _, event := range bufferedEvents {
+		if event.OperationType == "resync" {
+			if err := c.reloadQuery(ctx, filter, state, &stateMu); err != nil {
+				callback(nil, err)
+				continue
+			}
+			callback(buildQuerySnapshot(state, &stateMu), nil)
+			continue
+		}
 		if processQueryEvent(event, filter, state, &stateMu) {
 			callback(buildQuerySnapshot(state, &stateMu), nil)
 		}
@@ -347,6 +356,23 @@ func processQueryEvent(event *ChangeEvent, filter Filter, state map[string]Docum
 	}
 
 	return false
+}
+
+// reloadQuery re-runs a query and replaces the listener's state with it.
+func (c *Collection) reloadQuery(ctx context.Context, filter Filter, state map[string]Document, mu *sync.Mutex) error {
+	docs, err := c.Find(ctx, filter)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	clear(state)
+	for _, doc := range docs {
+		if id, ok := doc["_id"].(string); ok {
+			state[id] = doc
+		}
+	}
+	return nil
 }
 
 // eventDocID returns the id of the document a change is about.

@@ -43,6 +43,19 @@ func runResumableWatch(ctx context.Context, open watchOpener, req *pb.WatchReque
 	}
 	attempt := 0
 	stream := first
+	// After OutOfRange, "resync" is sent once the new stream has answered,
+	// so that a re-read started on "resync" cannot miss a change made while
+	// the new stream was being set up.
+	pendingResync := false
+	sendResync := func() bool {
+		pendingResync = false
+		select {
+		case ch <- &ChangeEvent{OperationType: "resync"}:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
 
 	fail := func(err error) {
 		if opts.OnError != nil && err != nil {
@@ -73,6 +86,9 @@ func runResumableWatch(ctx context.Context, open watchOpener, req *pb.WatchReque
 			if len(resp.ResumeToken) > 0 {
 				token = resp.ResumeToken
 			}
+			if pendingResync && !sendResync() {
+				return
+			}
 			if resp.Event != nil {
 				ev := fromProtoChangeEvent(resp.Event)
 				ev.ResumeToken = token
@@ -98,18 +114,15 @@ func runResumableWatch(ctx context.Context, open watchOpener, req *pb.WatchReque
 		}
 		code := status.Code(err)
 		switch {
-		case code == codes.OutOfRange:
-			// The resume point left the oplog: start fresh and tell the caller.
+		case code == codes.OutOfRange && !opts.DisableReconnect:
+			// The resume point left the oplog: start fresh, and tell the
+			// caller once the new stream is up.
 			token = nil
 			if req.Options != nil {
 				req.Options.StartAfter = nil
 			}
 			attempt = 0
-			select {
-			case ch <- &ChangeEvent{OperationType: "resync"}:
-			case <-ctx.Done():
-				return
-			}
+			pendingResync = true
 			continue
 		case fatalWatchCodes[code]:
 			fail(err)
