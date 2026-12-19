@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pb "github.com/mongorpc/mongorpc-go/gen/mongorpc/v1"
+	pb "github.com/mongorpc/mongorpc-go/v2/gen/mongorpc/v1"
 )
 
 // fakeStream replays responses, then returns err.

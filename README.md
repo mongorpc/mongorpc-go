@@ -5,7 +5,7 @@ Go client for MongoRPC - a gRPC proxy for MongoDB.
 ## Installation
 
 ```bash
-go get github.com/mongorpc/mongorpc-go/mongorpc
+go get github.com/mongorpc/mongorpc-go/v2/mongorpc
 ```
 
 ## Quick Start
@@ -17,7 +17,7 @@ import (
     "context"
     "log"
     
-    "github.com/mongorpc/mongorpc-go/mongorpc"
+    "github.com/mongorpc/mongorpc-go/v2/mongorpc"
 )
 
 func main() {

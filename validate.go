@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/mongorpc/mongorpc-go/mongorpc"
+	"github.com/mongorpc/mongorpc-go/v2/mongorpc"
 )
 
 func main() {

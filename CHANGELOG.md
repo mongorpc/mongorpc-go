@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-19
+
+### Changed
+- **Module path is now `github.com/mongorpc/mongorpc-go/v2`** (Go semantic import versioning). Update imports to `github.com/mongorpc/mongorpc-go/v2/mongorpc`; v1 stays available at the old path.
+- `ChangeStreamOptions.ResumeAfter` takes the `[]byte` resume token (breaking).
+
 ### Added
 - **Idempotent writes.** `InsertOne`, `InsertMany`, `UpdateByID`, `UpdateOne`, `UpdateMany`, `DeleteByID`, `DeleteOne` and `DeleteMany` accept `mongorpc.WithIdempotencyKey(key)`; a v2.0 server applies a write with a given key once and returns the first result to retries. The new variadic option keeps existing calls compiling.
 - **Resumable `Watch`**: reconnects with exponential backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. When the server can no longer resume, the channel delivers a `ChangeEvent` with `OperationType` `"resync"`. New `ChangeStreamOptions` fields `StartAfter`, `DisableReconnect`, `OnResumeToken` and `OnError`; `OnResumeToken` reports a token only after you receive the next item, so a persisted token never skips an unfinished change. `ResumeAfter` now takes the `[]byte` token and is sent to the server. Events carry `ResumeToken` and `ClusterTime`.
