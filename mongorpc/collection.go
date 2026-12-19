@@ -79,11 +79,13 @@ func (c *Collection) Find(ctx context.Context, filter Filter, opts ...FindOption
 }
 
 // InsertOne inserts a single document.
-func (c *Collection) InsertOne(ctx context.Context, doc Document) (*InsertResult, error) {
+func (c *Collection) InsertOne(ctx context.Context, doc Document, opts ...WriteOption) (*InsertResult, error) {
 	resp, err := c.database.client.rpc.CreateDocument(c.database.client.authContext(ctx), &pb.CreateDocumentRequest{
 		Database:   c.database.name,
 		Collection: c.name,
 		Document:   toProtoDocument(doc),
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -100,7 +102,7 @@ func (c *Collection) InsertOne(ctx context.Context, doc Document) (*InsertResult
 }
 
 // InsertMany inserts multiple documents.
-func (c *Collection) InsertMany(ctx context.Context, docs []Document) (*InsertManyResult, error) {
+func (c *Collection) InsertMany(ctx context.Context, docs []Document, opts ...WriteOption) (*InsertManyResult, error) {
 	pbDocs := make([]*pb.Document, len(docs))
 	for i, d := range docs {
 		pbDocs[i] = toProtoDocument(d)
@@ -110,6 +112,8 @@ func (c *Collection) InsertMany(ctx context.Context, docs []Document) (*InsertMa
 		Database:   c.database.name,
 		Collection: c.name,
 		Documents:  pbDocs,
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -126,12 +130,14 @@ func (c *Collection) InsertMany(ctx context.Context, docs []Document) (*InsertMa
 }
 
 // UpdateByID updates a document by its ID.
-func (c *Collection) UpdateByID(ctx context.Context, id string, update Update) (*UpdateResult, error) {
+func (c *Collection) UpdateByID(ctx context.Context, id string, update Update, opts ...WriteOption) (*UpdateResult, error) {
 	resp, err := c.database.client.rpc.UpdateDocument(c.database.client.authContext(ctx), &pb.UpdateDocumentRequest{
 		Database:   c.database.name,
 		Collection: c.name,
 		Id:         &pb.ObjectId{Hex: id},
 		Update:     toProtoUpdate(update),
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -150,9 +156,9 @@ func (c *Collection) UpdateByID(ctx context.Context, id string, update Update) (
 }
 
 // UpdateOne updates a single document.
-func (c *Collection) UpdateOne(ctx context.Context, filter Filter, update Update) (*UpdateResult, error) {
+func (c *Collection) UpdateOne(ctx context.Context, filter Filter, update Update, opts ...WriteOption) (*UpdateResult, error) {
 	if id, ok := filter["_id"].(string); ok && len(filter) == 1 {
-		return c.UpdateByID(ctx, id, update)
+		return c.UpdateByID(ctx, id, update, opts...)
 	}
 
 	doc, err := c.FindOne(ctx, filter)
@@ -161,16 +167,18 @@ func (c *Collection) UpdateOne(ctx context.Context, filter Filter, update Update
 	}
 	id, _ := doc["_id"].(string)
 
-	return c.UpdateByID(ctx, id, update)
+	return c.UpdateByID(ctx, id, update, opts...)
 }
 
 // UpdateMany updates multiple documents.
-func (c *Collection) UpdateMany(ctx context.Context, filter Filter, update Update) (*UpdateResult, error) {
+func (c *Collection) UpdateMany(ctx context.Context, filter Filter, update Update, opts ...WriteOption) (*UpdateResult, error) {
 	resp, err := c.database.client.rpc.UpdateMany(c.database.client.authContext(ctx), &pb.UpdateManyRequest{
 		Database:   c.database.name,
 		Collection: c.name,
 		Filter:     toProtoFilter(filter),
 		Update:     toProtoUpdate(update),
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -189,11 +197,13 @@ func (c *Collection) UpdateMany(ctx context.Context, filter Filter, update Updat
 }
 
 // DeleteByID deletes a document by its ID.
-func (c *Collection) DeleteByID(ctx context.Context, id string) (*DeleteResult, error) {
+func (c *Collection) DeleteByID(ctx context.Context, id string, opts ...WriteOption) (*DeleteResult, error) {
 	resp, err := c.database.client.rpc.DeleteDocument(c.database.client.authContext(ctx), &pb.DeleteDocumentRequest{
 		Database:   c.database.name,
 		Collection: c.name,
 		Id:         &pb.ObjectId{Hex: id},
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err
@@ -205,9 +215,9 @@ func (c *Collection) DeleteByID(ctx context.Context, id string) (*DeleteResult, 
 }
 
 // DeleteOne deletes a single document.
-func (c *Collection) DeleteOne(ctx context.Context, filter Filter) (*DeleteResult, error) {
+func (c *Collection) DeleteOne(ctx context.Context, filter Filter, opts ...WriteOption) (*DeleteResult, error) {
 	if id, ok := filter["_id"].(string); ok && len(filter) == 1 {
-		return c.DeleteByID(ctx, id)
+		return c.DeleteByID(ctx, id, opts...)
 	}
 
 	// Similarly, separate DeleteDocument vs DeleteMany.
@@ -217,15 +227,17 @@ func (c *Collection) DeleteOne(ctx context.Context, filter Filter) (*DeleteResul
 		return nil, err
 	}
 	id, _ := doc["_id"].(string)
-	return c.DeleteByID(ctx, id)
+	return c.DeleteByID(ctx, id, opts...)
 }
 
 // DeleteMany deletes multiple documents.
-func (c *Collection) DeleteMany(ctx context.Context, filter Filter) (*DeleteResult, error) {
+func (c *Collection) DeleteMany(ctx context.Context, filter Filter, opts ...WriteOption) (*DeleteResult, error) {
 	resp, err := c.database.client.rpc.DeleteMany(c.database.client.authContext(ctx), &pb.DeleteManyRequest{
 		Database:   c.database.name,
 		Collection: c.name,
 		Filter:     toProtoFilter(filter),
+
+		IdempotencyKey: writeOpts(opts).idempotencyKey,
 	})
 	if err != nil {
 		return nil, err

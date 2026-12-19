@@ -89,6 +89,13 @@ client, err := mongorpc.NewClient(address,
 | `Aggregate(ctx, pipeline)` | Aggregation |
 | `Query()` | Fluent query builder |
 
+Every write takes optional `mongorpc.WithIdempotencyKey(key)`. With a key, the server applies the write at most once and returns the first result to retries, so `$inc` and `$push` are safe to retry. Use a new random key per logical write and resend the same key on retry:
+
+```go
+key := uuid.NewString()
+res, err := counters.UpdateByID(ctx, id, mongorpc.Update{"$inc": map[string]any{"n": 1}}, mongorpc.WithIdempotencyKey(key))
+```
+
 ### Query Builder
 
 ```go

@@ -105,3 +105,27 @@ type ChangeStreamOptions struct {
 	// OnError is called with the error that ended the stream, if any.
 	OnError func(err error)
 }
+
+// WriteOption configures a single write.
+type WriteOption func(*writeOptions)
+
+type writeOptions struct {
+	idempotencyKey string
+}
+
+// WithIdempotencyKey makes a write safe to retry: a v2.0 server applies a
+// write with a given key at most once per caller (for 24 hours by default)
+// and returns the first result to repeats. Use a new random key per logical
+// write and send the same key on every retry of it. Reusing a key for a
+// different request fails with FailedPrecondition. Older servers ignore it.
+func WithIdempotencyKey(key string) WriteOption {
+	return func(o *writeOptions) { o.idempotencyKey = key }
+}
+
+func writeOpts(opts []WriteOption) writeOptions {
+	var o writeOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
