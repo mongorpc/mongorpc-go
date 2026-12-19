@@ -2,11 +2,11 @@ package mongorpc
 
 import (
 	"context"
+	"crypto/tls"
 	"time"
 
 	pb "github.com/mongorpc/mongorpc-go/v2/gen/mongorpc/v1"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -26,11 +26,27 @@ type ClientOptions struct {
 	Token string
 	// Connection timeout
 	Timeout time.Duration
-	// Use TLS
+	// Secure forces TLS, even for a loopback address. TLS is the default
+	// for every other host; see WithTLS.
 	Secure bool
+	// Insecure sends traffic in plaintext to any host; see WithInsecure.
+	Insecure bool
+	// TLSConfig, if set, is used for TLS; see WithTLSConfig.
+	TLSConfig *tls.Config
+	// ServerName overrides the name checked against the server
+	// certificate; see WithServerName.
+	ServerName string
+
+	caPEM  []byte
+	caFile string
 }
 
 // NewClient creates a new MongoRPC client.
+//
+// The connection uses TLS with the system root CAs unless address is a
+// loopback address (localhost, 127.0.0.0/8, ::1) or a unix socket, so
+// credentials never cross the network in plaintext. Use WithCACertFile for
+// a private CA, WithTLS to force TLS locally, or WithInsecure to opt out.
 func NewClient(address string, opts ...ClientOption) (*Client, error) {
 	options := &ClientOptions{
 		Timeout: 10 * time.Second,
@@ -39,9 +55,11 @@ func NewClient(address string, opts ...ClientOption) (*Client, error) {
 		opt(options)
 	}
 
-	dialOpts := []grpc.DialOption{
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	creds, err := options.transportCredentials(address)
+	if err != nil {
+		return nil, err
 	}
+	dialOpts := []grpc.DialOption{creds}
 
 	ctx, cancel := context.WithTimeout(context.Background(), options.Timeout)
 	defer cancel()
