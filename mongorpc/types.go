@@ -94,10 +94,13 @@ type ChangeStreamOptions struct {
 	// DisableReconnect closes the channel on the first error instead of
 	// reconnecting.
 	DisableReconnect bool
-	// OnResumeToken is called with every resume token the server sends,
-	// including heartbeats without an event. For a token that came with an
-	// event, it is called after the event was delivered on the channel.
-	// Persist the latest token to resume after a restart.
+	// OnResumeToken is called with resume tokens that are safe to persist:
+	// a token (from an event or a heartbeat) is reported only once you have
+	// received the next item from the channel, which means you finished the
+	// event before it. Handle each event fully before receiving the next.
+	// The token of the latest event is reported when the next item arrives,
+	// so after a restart that event may be delivered again. Persist the
+	// latest token to resume after a restart.
 	OnResumeToken func(token []byte)
 	// OnError is called with the error that ended the stream, if any.
 	OnError func(err error)

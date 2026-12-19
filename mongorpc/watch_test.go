@@ -99,8 +99,38 @@ func TestResumableWatch_ResumesFromLastToken(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // let OnResumeToken for event 4 run
 	mu.Lock()
 	defer mu.Unlock()
-	if len(tokens) < 3 || tokens[0] != 1 || tokens[1] != 2 || tokens[2] != 3 {
+	// 1 before any event; 2 and 3 only once the consumer took event 4.
+	// Token 4 waits for the next item.
+	if string(tokens) != "\x01\x03" {
 		t.Fatalf("OnResumeToken saw %v", tokens)
+	}
+}
+
+func TestResumableWatch_TokenWaitsUntilConsumerIsDone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := &fakeStream{ctx: ctx, resps: []*pb.WatchResponse{insertResp(1), heartbeat(2), heartbeat(3), insertResp(4)}}
+	open, _ := script(ctx)
+
+	var mu sync.Mutex
+	var tokens []byte
+	seen := func() string { mu.Lock(); defer mu.Unlock(); return string(tokens) }
+	ch := make(chan *ChangeEvent)
+	go runResumableWatch(ctx, open, &pb.WatchRequest{}, first, ChangeStreamOptions{OnResumeToken: func(b []byte) {
+		mu.Lock()
+		tokens = append(tokens, b[0])
+		mu.Unlock()
+	}}, ch)
+
+	collect(t, ch, 1) // consumer is now working on event 1
+	time.Sleep(50 * time.Millisecond)
+	if got := seen(); got != "" {
+		t.Fatalf("reported %v while event 1 was still being handled", []byte(got))
+	}
+	collect(t, ch, 1) // took event 4: event 1 is done
+	time.Sleep(50 * time.Millisecond)
+	if got := seen(); got != "\x03" {
+		t.Fatalf("OnResumeToken saw %v, want [3]", []byte(got))
 	}
 }
 

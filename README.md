@@ -113,7 +113,11 @@ Apache-2.0
 ## Real-time updates
 
 `Watch` reconnects on its own after network failures and resumes where it
-left off. Keep the last resume token to continue after a restart:
+left off. Keep the last resume token to continue after a restart.
+`OnResumeToken` reports a token only once you have received the next item,
+so a saved token never skips a change you had not finished handling (the
+last change may be delivered again after a restart, so apply changes
+idempotently):
 
 ```go
 ch, err := coll.Watch(ctx, nil, mongorpc.ChangeStreamOptions{

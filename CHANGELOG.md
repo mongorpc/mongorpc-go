@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Resumable `Watch`**: reconnects with exponential backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. When the server can no longer resume, the channel delivers a `ChangeEvent` with `OperationType` `"resync"`. New `ChangeStreamOptions` fields `StartAfter`, `DisableReconnect`, `OnResumeToken` and `OnError`; `ResumeAfter` now takes the `[]byte` token and is sent to the server. Events carry `ResumeToken` and `ClusterTime`.
+- **Resumable `Watch`**: reconnects with exponential backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. When the server can no longer resume, the channel delivers a `ChangeEvent` with `OperationType` `"resync"`. New `ChangeStreamOptions` fields `StartAfter`, `DisableReconnect`, `OnResumeToken` and `OnError`; `OnResumeToken` reports a token only after you receive the next item, so a persisted token never skips an unfinished change. `ResumeAfter` now takes the `[]byte` token and is sent to the server. Events carry `ResumeToken` and `ClusterTime`.
 - `OnSnapshot` and `OnQuerySnapshot` re-read after a resync.
 
 ### Fixed

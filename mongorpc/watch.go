@@ -47,10 +47,39 @@ func runResumableWatch(ctx context.Context, open watchOpener, req *pb.WatchReque
 	// so that a re-read started on "resync" cannot miss a change made while
 	// the new stream was being set up.
 	pendingResync := false
+	// A token is persisted only once the consumer has finished the event
+	// before it. Receiving from an unbuffered channel says only that the
+	// consumer has started an event, so its token (and any heartbeat token
+	// after it) waits until the consumer takes the next item.
+	var pending []byte
+	unacked := false
+	report := func(t []byte) {
+		if opts.OnResumeToken == nil || len(t) == 0 {
+			return
+		}
+		if unacked {
+			pending = t
+			return
+		}
+		opts.OnResumeToken(t)
+	}
+	// delivered runs after the consumer took a new item: it is done with
+	// the previous one.
+	delivered := func(itemToken []byte, resync bool) {
+		if opts.OnResumeToken != nil && pending != nil && !resync {
+			opts.OnResumeToken(pending)
+		}
+		pending = itemToken
+		unacked = true
+	}
+
 	sendResync := func() bool {
 		pendingResync = false
 		select {
 		case ch <- &ChangeEvent{OperationType: "resync"}:
+			// Tokens from the old stream are useless now; the new stream's
+			// token waits until the consumer has finished its re-read.
+			delivered(nil, true)
 			return true
 		case <-ctx.Done():
 			return false
@@ -97,14 +126,16 @@ func runResumableWatch(ctx context.Context, open watchOpener, req *pb.WatchReque
 				case <-ctx.Done():
 					return
 				}
-				if len(resp.ResumeToken) > 0 && opts.OnResumeToken != nil {
-					opts.OnResumeToken(token)
+				var evToken []byte
+				if len(resp.ResumeToken) > 0 {
+					evToken = token
 				}
+				delivered(evToken, false)
 				if resp.Event.OperationType == pb.ChangeEventType_INVALIDATE {
 					return
 				}
-			} else if len(resp.ResumeToken) > 0 && opts.OnResumeToken != nil {
-				opts.OnResumeToken(token)
+			} else {
+				report(resp.ResumeToken)
 			}
 		}
 		stream = nil
