@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	pb "github.com/mongorpc/mongorpc-go/v2/gen/mongorpc/v1"
 )
@@ -53,29 +55,61 @@ func (c *Collection) FindOne(ctx context.Context, filter Filter) (Document, erro
 
 // Find finds documents matching the filter.
 func (c *Collection) Find(ctx context.Context, filter Filter, opts ...FindOptions) ([]Document, error) {
-	req := &pb.ListDocumentsRequest{
+	// RunQuery applies sort, skip and limit on every server version
+	// (ListDocuments has no skip and ignored sort before server 2.0.1).
+	q := &pb.Query{
 		Database:   c.database.name,
 		Collection: c.name,
 		Filter:     toProtoFilter(filter),
 	}
-
 	for _, opt := range opts {
 		if opt.Limit > 0 {
-			req.PageSize = int32(opt.Limit)
+			q.Limit = wrapperspb.Int64(opt.Limit)
+		}
+		if opt.Skip > 0 {
+			q.Skip = opt.Skip
+		}
+		if len(opt.Sort) > 0 {
+			q.Sort = toSortOrders(opt.Sort)
 		}
 	}
 
-	resp, err := c.database.client.rpc.ListDocuments(c.database.client.authContext(ctx), req)
+	stream, err := c.database.client.rpc.RunQuery(c.database.client.authContext(ctx), &pb.RunQueryRequest{Query: q})
 	if err != nil {
 		return nil, err
 	}
-
-	docs := make([]Document, len(resp.Documents))
-	for i, d := range resp.Documents {
-		docs[i] = fromProtoDocument(d)
+	docs := []Document{}
+	for {
+		resp, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return docs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if d := resp.GetDocument(); d != nil {
+			docs = append(docs, fromProtoDocument(d))
+		}
 	}
+}
 
-	return docs, nil
+// toSortOrders converts a sort map to sort orders. A Go map has no order,
+// so with several fields they are applied in alphabetical order of name.
+func toSortOrders(sort map[string]int) []*pb.SortOrder {
+	fields := make([]string, 0, len(sort))
+	for f := range sort {
+		fields = append(fields, f)
+	}
+	slices.Sort(fields)
+	orders := make([]*pb.SortOrder, 0, len(fields))
+	for _, f := range fields {
+		dir := pb.SortDirection_ASCENDING
+		if sort[f] < 0 {
+			dir = pb.SortDirection_DESCENDING
+		}
+		orders = append(orders, &pb.SortOrder{Field: f, Direction: dir})
+	}
+	return orders
 }
 
 // InsertOne inserts a single document.
