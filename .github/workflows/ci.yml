@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Minimum version from go.mod, plus the current stable release.
-        go: ["1.22.x", "stable"]
+        # Minimum version from go.mod (1.25), plus the current stable release.
+        go: ["1.25.x", "stable"]
     env:
       GOTOOLCHAIN: local
     steps:
