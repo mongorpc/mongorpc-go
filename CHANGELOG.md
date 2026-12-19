@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+- **TLS by default.** `NewClient` and `NewAdminClient` always dialled plaintext (the `Secure` option was ignored), so tokens and admin secrets crossed the network unencrypted. Both now use TLS with the system roots for every address except loopback and unix sockets. New options: `WithTLS`, `WithInsecure`, `WithCACert`, `WithCACertFile`, `WithServerName`, `WithTLSConfig`; `NewAdminClient` takes them as variadic options. **Behaviour change:** plaintext to a non-loopback host now needs `WithInsecure()`.
+
 ### Fixed
 - `Find` (and `Query().All`) ignored `Sort` and `Skip`. It now uses `RunQuery`, which applies sort, skip and limit on every server version. A sort map with several fields is applied in alphabetical order of field name.
 

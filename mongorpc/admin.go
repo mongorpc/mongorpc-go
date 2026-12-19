@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
 	pb "github.com/mongorpc/mongorpc-go/v2/gen/mongorpc/v1"
@@ -20,11 +19,20 @@ type AdminClient struct {
 
 // NewAdminClient creates an admin client with API key authentication.
 // Admin clients bypass all security rules on the server.
-func NewAdminClient(address, adminKey, adminSecret string) (*AdminClient, error) {
-	conn, err := grpc.NewClient(
-		address,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
+//
+// Transport security works as in NewClient: TLS unless address is loopback,
+// configurable with WithTLS, WithCACert, WithCACertFile, WithTLSConfig,
+// WithServerName and WithInsecure. Other options are ignored.
+func NewAdminClient(address, adminKey, adminSecret string, opts ...ClientOption) (*AdminClient, error) {
+	options := &ClientOptions{}
+	for _, opt := range opts {
+		opt(options)
+	}
+	creds, err := options.transportCredentials(address)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := grpc.NewClient(address, creds)
 	if err != nil {
 		return nil, err
 	}

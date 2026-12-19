@@ -74,6 +74,33 @@ client, err := mongorpc.NewClient(address,
 )
 ```
 
+### Connecting securely
+
+The client uses TLS with the system root CAs for every address except loopback (`localhost`, `127.0.0.1`, `[::1]`) and unix sockets, so API keys and tokens are never sent in plaintext over the network. A local dev server needs no setup.
+
+```go
+// Remote server: TLS by default.
+client, err := mongorpc.NewClient("api.example.com:443", mongorpc.WithToken(jwt))
+
+// Server with a private or self-signed CA.
+client, err := mongorpc.NewClient("mongorpc.internal:50051",
+    mongorpc.WithCACertFile("/etc/mongorpc/ca.pem"))
+
+// Plaintext to a non-loopback host, e.g. a dev server on your LAN.
+// Credentials travel unencrypted.
+client, err := mongorpc.NewClient("192.168.1.20:50051", mongorpc.WithInsecure())
+```
+
+| Option | Effect |
+|--------|--------|
+| `WithTLS()` | Force TLS, even on loopback |
+| `WithCACert(pem)` / `WithCACertFile(path)` | Trust a private CA instead of the system roots |
+| `WithServerName(name)` | Check the certificate against `name` (when dialling by IP) |
+| `WithTLSConfig(cfg)` | Use your own `*tls.Config` (client certificates, etc.) |
+| `WithInsecure()` | Plaintext to any host |
+
+`NewAdminClient(address, key, secret, opts...)` takes the same options.
+
 ### Collection Methods
 
 | Method | Description |
