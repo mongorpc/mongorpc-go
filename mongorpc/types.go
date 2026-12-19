@@ -1,6 +1,9 @@
 package mongorpc
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Document represents a MongoDB document.
 type Document map[string]any
@@ -55,17 +58,47 @@ var (
 )
 
 // ChangeEvent represents a change stream event.
+//
+// OperationType "resync" is not a database change: the server could no longer
+// resume the stream (the client was away longer than the oplog window), so
+// changes may have been missed. Re-read your data when you see it.
 type ChangeEvent struct {
 	ID            any      `json:"_id"`
 	OperationType string   `json:"operationType"`
 	FullDocument  Document `json:"fullDocument,omitempty"`
 	Namespace     Document `json:"ns,omitempty"`
 	DocumentKey   Document `json:"documentKey,omitempty"`
+	// ClusterTime is the oplog time of the change, to the second. The
+	// nanoseconds field carries the oplog increment, which orders changes
+	// within that second.
+	ClusterTime time.Time `json:"clusterTime,omitempty"`
+	// ResumeToken can be passed as ChangeStreamOptions.ResumeAfter to
+	// continue watching after this change.
+	ResumeToken []byte `json:"-"`
 }
 
 // ChangeStreamOptions configures the change stream.
+//
+// Watch streams are resumable: after a network failure they reconnect with
+// exponential backoff (0.5s doubling to 30s, with jitter) and continue from
+// the last resume token, so no change is missed. A resumed stream can repeat
+// the last change, so apply changes idempotently by DocumentKey.
 type ChangeStreamOptions struct {
 	FullDocument string // "default", "required", "updateLookup", "whenAvailable"
-	ResumeAfter  any
-	BatchSize    int32
+	// ResumeAfter continues a stream after this token ([]byte from
+	// ChangeEvent.ResumeToken or OnResumeToken).
+	ResumeAfter any
+	// StartAfter is like ResumeAfter but also works after an invalidate.
+	StartAfter []byte
+	BatchSize  int32
+	// DisableReconnect closes the channel on the first error instead of
+	// reconnecting.
+	DisableReconnect bool
+	// OnResumeToken is called with every resume token the server sends,
+	// including heartbeats without an event. For a token that came with an
+	// event, it is called after the event was delivered on the channel.
+	// Persist the latest token to resume after a restart.
+	OnResumeToken func(token []byte)
+	// OnError is called with the error that ended the stream, if any.
+	OnError func(err error)
 }

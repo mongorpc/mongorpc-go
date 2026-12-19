@@ -2,7 +2,10 @@ package mongorpc
 
 import (
 	"context"
+	"errors"
 	"io"
+
+	"google.golang.org/grpc"
 
 	pb "github.com/mongorpc/mongorpc-go/gen/mongorpc/v1"
 )
@@ -323,39 +326,47 @@ func (c *Collection) Watch(ctx context.Context, pipeline []Document, options ...
 		Pipeline:   pbPipeline,
 	}
 
+	var opts ChangeStreamOptions
 	if len(options) > 0 {
-		opts := options[0]
+		opts = options[0]
 		req.Options = &pb.ChangeStreamOptions{
-			BatchSize: opts.BatchSize,
+			BatchSize:  opts.BatchSize,
+			StartAfter: opts.StartAfter,
 		}
-		if opts.FullDocument == "updateLookup" {
+		switch opts.FullDocument {
+		case "updateLookup":
 			req.Options.FullDocument = pb.FullDocument_UPDATE_LOOKUP
-		} else if opts.FullDocument == "whenAvailable" {
+		case "whenAvailable":
 			req.Options.FullDocument = pb.FullDocument_WHEN_AVAILABLE
-		} else if opts.FullDocument == "required" {
+		case "required":
 			req.Options.FullDocument = pb.FullDocument_REQUIRED
+		}
+		switch t := opts.ResumeAfter.(type) {
+		case nil:
+		case []byte:
+			req.Options.ResumeAfter = t
+		default:
+			return nil, errors.New("mongorpc: ResumeAfter must be a []byte resume token")
 		}
 	}
 
-	stream, err := c.database.client.rpc.Watch(c.database.client.authContext(ctx), req)
+	open := func(ctx context.Context, r *pb.WatchRequest) (grpc.ServerStreamingClient[pb.WatchResponse], error) {
+		return c.database.client.rpc.Watch(c.database.client.authContext(ctx), r)
+	}
+	// Own the streams' context so they are released when the watch ends,
+	// even when it ends before the server closes them (after invalidate).
+	streamCtx, cancel := context.WithCancel(ctx)
+	stream, err := open(streamCtx, req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 
 	ch := make(chan *ChangeEvent)
 	go func() {
-		defer close(ch)
-		for {
-			resp, err := stream.Recv()
-			if err != nil {
-				return
-			}
-			if resp.Event != nil {
-				ch <- fromProtoChangeEvent(resp.Event)
-			}
-		}
+		defer cancel()
+		runResumableWatch(streamCtx, open, req, stream, opts, ch)
 	}()
-
 	return ch, nil
 }
 

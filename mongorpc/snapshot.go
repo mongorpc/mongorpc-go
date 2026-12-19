@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 )
 
@@ -52,17 +53,10 @@ func (c *Collection) OnSnapshot(ctx context.Context, docID string, callback OnSn
 	watchCtx, watchCancel := context.WithCancel(ctx)
 	defer watchCancel()
 
-	// Start watch with document ID filter
-	pipeline := []Document{
-		{
-			"$match": Document{
-				"documentKey._id": Document{"$oid": docID},
-			},
-		},
-	}
-
-	// Start watching in background, buffering events until initial fetch completes
-	eventChan, err := c.Watch(watchCtx, pipeline)
+	// Watch the collection and keep this document's changes. (A $match on
+	// documentKey._id would need an ObjectId value, which Document cannot
+	// express.)
+	eventChan, err := c.Watch(watchCtx, nil, ChangeStreamOptions{FullDocument: "updateLookup"})
 	if err != nil {
 		callback(nil, err)
 		return err
@@ -86,6 +80,16 @@ func (c *Collection) OnSnapshot(ctx context.Context, docID string, callback OnSn
 					bufferMu.Unlock()
 				} else {
 					bufferMu.Unlock()
+					if event.OperationType == "resync" {
+						// Changes may have been missed: re-read the document.
+						doc, err := c.FindByID(watchCtx, docID)
+						if err != nil {
+							callback(nil, err)
+							continue
+						}
+						callback(&DocumentSnapshot{ID: docID, Data: doc, Exists: doc != nil}, nil)
+						continue
+					}
 					// Process event directly
 					snapshot := applyChangeEvent(docID, event)
 					if snapshot != nil {
@@ -121,6 +125,15 @@ func (c *Collection) OnSnapshot(ctx context.Context, docID string, callback OnSn
 
 	// Process buffered events
 	for _, event := range bufferedEvents {
+		if event.OperationType == "resync" {
+			doc, err := c.FindByID(ctx, docID)
+			if err != nil {
+				callback(nil, err)
+				continue
+			}
+			callback(&DocumentSnapshot{ID: docID, Data: doc, Exists: doc != nil}, nil)
+			continue
+		}
 		snapshot := applyChangeEvent(docID, event)
 		if snapshot != nil {
 			callback(snapshot, nil)
@@ -134,7 +147,10 @@ func (c *Collection) OnSnapshot(ctx context.Context, docID string, callback OnSn
 
 // applyChangeEvent converts a ChangeEvent to a DocumentSnapshot.
 func applyChangeEvent(docID string, event *ChangeEvent) *DocumentSnapshot {
-	if event == nil {
+	if event == nil || event.OperationType == "resync" {
+		return nil
+	}
+	if event.OperationType != "invalidate" && !strings.EqualFold(eventDocID(event), docID) {
 		return nil
 	}
 
@@ -220,6 +236,15 @@ func (c *Collection) OnQuerySnapshot(ctx context.Context, filter Filter, callbac
 					bufferMu.Unlock()
 				} else {
 					bufferMu.Unlock()
+					if event.OperationType == "resync" {
+						// Changes may have been missed: re-run the query.
+						if err := c.reloadQuery(watchCtx, filter, state, &stateMu); err != nil {
+							callback(nil, err)
+							continue
+						}
+						callback(buildQuerySnapshot(state, &stateMu), nil)
+						continue
+					}
 					// Process event and update state
 					if processQueryEvent(event, filter, state, &stateMu) {
 						callback(buildQuerySnapshot(state, &stateMu), nil)
@@ -258,6 +283,14 @@ func (c *Collection) OnQuerySnapshot(ctx context.Context, filter Filter, callbac
 
 	// Process buffered events
 	for _, event := range bufferedEvents {
+		if event.OperationType == "resync" {
+			if err := c.reloadQuery(ctx, filter, state, &stateMu); err != nil {
+				callback(nil, err)
+				continue
+			}
+			callback(buildQuerySnapshot(state, &stateMu), nil)
+			continue
+		}
 		if processQueryEvent(event, filter, state, &stateMu) {
 			callback(buildQuerySnapshot(state, &stateMu), nil)
 		}
@@ -323,6 +356,34 @@ func processQueryEvent(event *ChangeEvent, filter Filter, state map[string]Docum
 	}
 
 	return false
+}
+
+// reloadQuery re-runs a query and replaces the listener's state with it.
+func (c *Collection) reloadQuery(ctx context.Context, filter Filter, state map[string]Document, mu *sync.Mutex) error {
+	docs, err := c.Find(ctx, filter)
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	clear(state)
+	for _, doc := range docs {
+		if id, ok := doc["_id"].(string); ok {
+			state[id] = doc
+		}
+	}
+	return nil
+}
+
+// eventDocID returns the id of the document a change is about.
+func eventDocID(event *ChangeEvent) string {
+	if id, ok := event.DocumentKey["_id"].(string); ok && id != "" {
+		return id
+	}
+	if id, ok := event.FullDocument["_id"].(string); ok {
+		return id
+	}
+	return ""
 }
 
 // matchesFilter checks if a document matches the given filter.

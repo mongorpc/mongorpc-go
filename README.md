@@ -109,3 +109,28 @@ users.Query().
 ## License
 
 Apache-2.0
+
+## Real-time updates
+
+`Watch` reconnects on its own after network failures and resumes where it
+left off. Keep the last resume token to continue after a restart:
+
+```go
+ch, err := coll.Watch(ctx, nil, mongorpc.ChangeStreamOptions{
+    ResumeAfter:   savedToken,                         // optional
+    OnResumeToken: func(t []byte) { savedToken = t },  // persist durably
+    OnError:       func(err error) { log.Println(err) },
+})
+if err != nil {
+    return err
+}
+for ev := range ch {
+    if ev.OperationType == "resync" {
+        reloadEverything() // offline longer than the oplog window
+        continue
+    }
+    fmt.Println(ev.OperationType, ev.DocumentKey["_id"], ev.FullDocument)
+}
+```
+
+A resumed stream can repeat the last change, so apply changes idempotently.
