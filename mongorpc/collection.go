@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/grpc"
 
-	pb "github.com/mongorpc/mongorpc-go/gen/mongorpc/v1"
+	pb "github.com/mongorpc/mongorpc-go/v2/gen/mongorpc/v1"
 )
 
 // Collection provides CRUD operations for a MongoDB collection.
