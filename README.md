@@ -1,6 +1,8 @@
 # mongorpc-go
 
-Go client for MongoRPC - a gRPC proxy for MongoDB.
+Go client for [MongoRPC](https://github.com/mongorpc/mongorpc), the open-source API layer for the MongoDB you already run. Docs: [mongorpc.github.io/docs/sdks/go](https://mongorpc.github.io/docs/sdks/go/).
+
+Version 2 lives at the module path `github.com/mongorpc/mongorpc-go/v2`.
 
 ## Installation
 
@@ -113,10 +115,6 @@ users.Query().
     All(ctx)
 ```
 
-## License
-
-Apache-2.0
-
 ## Real-time updates
 
 `Watch` reconnects on its own after network failures and resumes where it
@@ -145,3 +143,11 @@ for ev := range ch {
 ```
 
 A resumed stream can repeat the last change, so apply changes idempotently.
+
+## Examples
+
+Runnable examples: [mongorpc/examples/go](https://github.com/mongorpc/examples/tree/master/go).
+
+## License
+
+Apache-2.0

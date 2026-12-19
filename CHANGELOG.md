@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `Find` (and `Query().All`) ignored `Sort` and `Skip`. It now uses `RunQuery`, which applies sort, skip and limit on every server version. A sort map with several fields is applied in alphabetical order of field name.
+
 ## [2.0.0] - 2026-12-19
 
 ### Changed
