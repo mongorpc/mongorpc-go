@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Resumable `Watch`**: reconnects with exponential backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. When the server can no longer resume, the channel delivers a `ChangeEvent` with `OperationType` `"resync"`. New `ChangeStreamOptions` fields `StartAfter`, `DisableReconnect`, `OnResumeToken` and `OnError`; `ResumeAfter` now takes the `[]byte` token and is sent to the server. Events carry `ResumeToken` and `ClusterTime`.
+- `OnSnapshot` and `OnQuerySnapshot` re-read after a resync.
+
+### Fixed
+- `OnSnapshot` never reported changes: its `$match` on `{"$oid": ...}` matched nothing. It now watches the collection and keeps the document's own changes.
+- `ChangeStreamOptions.ResumeAfter` was ignored.
+
 ## [1.0.0] - 2026-01-05
 
 ### Added

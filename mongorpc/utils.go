@@ -210,6 +210,9 @@ func fromProtoChangeEvent(event *pb.ChangeEvent) *ChangeEvent {
 		Namespace:     Document{"db": event.Database, "coll": event.Collection},
 	}
 
+	if event.ClusterTime != nil {
+		changeEvent.ClusterTime = event.ClusterTime.AsTime()
+	}
 	if event.DocumentKey != nil {
 		changeEvent.DocumentKey = Document{"_id": event.DocumentKey.Hex}
 		changeEvent.ID = Document{"_id": event.DocumentKey.Hex} // Approximate for now
